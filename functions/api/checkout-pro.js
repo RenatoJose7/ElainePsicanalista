@@ -1,6 +1,6 @@
 const catalog = {
   individual: { 30: 39.90, 50: 80.00 },
-  casal: { 50: 80.00 }
+  casal: { 50: 140.00 }
 };
 const HOLD_MINUTES = 15;
 const MIN_SESSION_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -141,7 +141,7 @@ export async function onRequestPost(context) {
     }
 
     const origin = new URL(context.request.url).origin;
-    const title = order.type === "casal" ? "Terapia de casal" : "Terapia individual";
+    const title = order.type === "casal" ? "Análise de casal" : "Análise individual";
     const preference = {
       items: [{ id: `${order.type}-${order.duration}-${order.sessions}`, title: `${title} - ${order.sessions} sessao(oes) de ${order.duration} min`, quantity: 1, currency_id: "BRL", unit_price: order.total }],
       payer: { name: order.customer.name, email: order.customer.email, phone: { number: order.customer.phone } },
@@ -162,10 +162,11 @@ export async function onRequestPost(context) {
     if (!response.ok) throw new Error(payload.message || "Nao foi possivel iniciar o pagamento.");
 
     await context.env.ORDERS.prepare("UPDATE orders SET preference_id = ?, updated_at = ? WHERE id = ?").bind(payload.id, new Date().toISOString(), orderId).run();
-    const checkoutUrl = context.env.MERCADO_PAGO_ENVIRONMENT === "production" ? payload.init_point : payload.sandbox_init_point;
+    const checkoutUrl = payload.init_point;
     return json({ checkoutUrl, holdExpiresAt });
   } catch (error) {
     if (orderId && !(error instanceof BookingError)) await releaseOrderHold(context.env, orderId);
-    return json({ error: error.message || "Nao foi possivel iniciar o pagamento.", code: error.code || "checkout_error" }, error.status || 400);
+    if (!(error instanceof BookingError)) console.error("Checkout error", error);
+    return json({ error: error instanceof BookingError ? error.message : "Nao foi possivel iniciar o pagamento. Tente novamente.", code: error.code || "checkout_error" }, error instanceof BookingError ? error.status : 500);
   }
 }

@@ -41,12 +41,9 @@ async function sendEmail(env, to, subject, html, key) {
   if (!response.ok) throw new Error("Nao foi possivel enviar o e-mail de confirmacao.");
 }
 
-async function releaseFailedPayment(env, orderId) {
-  const now = new Date().toISOString();
-  await env.ORDERS.batch([
-    env.ORDERS.prepare("DELETE FROM appointment_slots WHERE order_id = ? AND status = 'held'").bind(orderId),
-    env.ORDERS.prepare("UPDATE orders SET status = 'cancelled', updated_at = ? WHERE id = ? AND status = 'pending'").bind(now, orderId)
-  ]);
+async function notifyReview(env, order, reason) {
+  const details = `<strong>Paciente:</strong> ${escapeHtml(order.customer_name)}<br><strong>E-mail:</strong> ${escapeHtml(order.customer_email)}<br><strong>Referência:</strong> ${escapeHtml(order.payment_reference)}<br><strong>Motivo:</strong> ${escapeHtml(reason)}`;
+  await sendEmail(env, env.EMAIL_OWNER_TO, "Pagamento requer revisão | Elainne Andrade", emailTemplate({ title: "Pagamento requer revisão", intro: "Confira o pagamento e o agendamento no Mercado Pago antes de entrar em contato com o paciente.", details }), `order-${order.id}-review`);
 }
 
 export async function onRequestPost(context) {
@@ -57,30 +54,39 @@ export async function onRequestPost(context) {
 
   const paymentResponse = await fetch(`https://api.mercadopago.com/v1/payments/${encodeURIComponent(paymentId)}`, { headers: { Authorization: `Bearer ${context.env.MERCADO_PAGO_ACCESS_TOKEN}` } });
   const payment = await paymentResponse.json();
-  if (!paymentResponse.ok || !payment.external_reference) return new Response("OK");
+  if (!paymentResponse.ok) return new Response("Payment lookup failed", { status: 503 });
+  if (!payment.external_reference) return new Response("OK");
   const order = await context.env.ORDERS.prepare("SELECT * FROM orders WHERE payment_reference = ?").bind(payment.external_reference).first();
   if (!order) return new Response("OK");
 
-  if (["rejected", "cancelled", "refunded", "charged_back"].includes(payment.status)) {
-    await releaseFailedPayment(context.env, order.id);
+  if (["refunded", "charged_back"].includes(payment.status)) {
+    await context.env.ORDERS.prepare("UPDATE orders SET status = 'payment_review', updated_at = ? WHERE id = ? AND status = 'approved'").bind(new Date().toISOString(), order.id).run();
+    if (order.status === "approved" || order.status === "payment_review") await notifyReview(context.env, order, "Pagamento estornado ou contestado; confira a reserva.");
     return new Response("OK");
   }
   if (payment.status !== "approved") return new Response("OK");
 
-  if (order.status !== "pending" && order.status !== "approved") {
-    await context.env.ORDERS.prepare("UPDATE orders SET status = 'payment_review', paid_at = ?, updated_at = ? WHERE id = ?").bind(new Date().toISOString(), new Date().toISOString(), order.id).run();
+  if (payment.currency_id !== "BRL" || !Number.isFinite(payment.transaction_amount) || Math.round(payment.transaction_amount * 100) !== order.total_cents) {
+    await context.env.ORDERS.prepare("UPDATE orders SET status = 'payment_review', updated_at = ? WHERE id = ? AND status != 'approved'").bind(new Date().toISOString(), order.id).run();
+    await notifyReview(context.env, order, "O valor ou a moeda do pagamento não corresponde ao pedido.");
     return new Response("OK");
   }
 
   const now = new Date().toISOString();
   await context.env.ORDERS.batch([
-    context.env.ORDERS.prepare("UPDATE orders SET status = 'approved', paid_at = ?, updated_at = ? WHERE id = ?").bind(now, now, order.id),
-    context.env.ORDERS.prepare("UPDATE appointment_slots SET status = 'confirmed', expires_at = NULL WHERE order_id = ?").bind(order.id)
+    context.env.ORDERS.prepare("UPDATE orders SET status = 'approved', paid_at = ?, updated_at = ? WHERE id = ? AND status = 'pending' AND hold_expires_at > ? AND (SELECT COUNT(*) FROM appointment_slots WHERE order_id = ? AND status = 'held' AND expires_at > ?) = sessions * ((duration_minutes + 14) / 15)").bind(now, now, order.id, now, order.id, now),
+    context.env.ORDERS.prepare("UPDATE appointment_slots SET status = 'confirmed', expires_at = NULL WHERE order_id = ? AND EXISTS (SELECT 1 FROM orders WHERE id = ? AND status = 'approved')").bind(order.id, order.id),
+    context.env.ORDERS.prepare("UPDATE orders SET status = 'payment_review', paid_at = ?, updated_at = ? WHERE id = ? AND status NOT IN ('approved', 'payment_review')").bind(now, now, order.id)
   ]);
-  if (order.email_sent_at) return new Response("OK");
+  const updatedOrder = await context.env.ORDERS.prepare("SELECT status, email_sent_at FROM orders WHERE id = ?").bind(order.id).first();
+  if (updatedOrder?.status === "payment_review") {
+    await notifyReview(context.env, order, "Pagamento aprovado após a expiração da reserva ou sem todos os horários reservados.");
+    return new Response("OK");
+  }
+  if (updatedOrder?.status !== "approved" || updatedOrder.email_sent_at) return new Response("OK");
 
   const schedules = JSON.parse(order.schedules_json).map((slot, index) => `<li>Sessão ${index + 1}: ${escapeHtml(slot.texto)}</li>`).join("");
-  const service = order.service_type === "casal" ? "Terapia de casal" : "Terapia individual";
+  const service = order.service_type === "casal" ? "Análise de casal" : "Análise individual";
   const total = (order.total_cents / 100).toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
   const patientDetails = `<strong>Atendimento:</strong> ${service}<br><strong>Horários:</strong><ul style="margin:8px 0;padding-left:18px">${schedules}</ul><strong>Total:</strong> ${total}`;
   const ownerDetails = `<strong>Paciente:</strong> ${escapeHtml(order.customer_name)}<br><strong>E-mail:</strong> ${escapeHtml(order.customer_email)}<br><strong>Atendimento:</strong> ${service}<br><strong>Total:</strong> ${total}<ul style="margin:8px 0;padding-left:18px">${schedules}</ul>`;

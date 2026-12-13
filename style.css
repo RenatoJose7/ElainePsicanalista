@@ -1720,11 +1720,12 @@ p {
 .plans-mvp { max-width: 920px; }
 .plan-choice { min-height: 430px; }
 .plan-icon { width: 44px; height: 44px; display: grid; place-items: center; border-radius: 13px; color: var(--terracotta); background: var(--beige-soft); margin-bottom: 16px; }
-.duration-options { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding: 5px; margin-top: 34px; border-radius: 12px; background: rgba(45,33,29,.07); }
+.duration-options { display: grid; grid-template-columns: repeat(2, auto); width: max-content; gap: 6px; padding: 5px; margin-top: 34px; border-radius: 12px; background: rgba(45,33,29,.07); }
+.duration-options .duration { padding-inline: 10px; }
 .duration, .fixed-duration { border: 0; border-radius: 8px; padding: 8px 4px; color: var(--muted); background: transparent; font-size: .8rem; font-weight: 700; cursor: pointer; }
 .duration.active { color: #fff; background: var(--terracotta); }
 .duration.popular { position: relative; }
-.duration.popular::after { content: "Mais escolhido"; position: absolute; left: 50%; bottom: calc(100% + 7px); transform: translateX(-50%); margin-left: 22px; padding: 3px 7px; border-radius: 999px 999px 999px 0; color: #fffaf5; background: var(--terracotta); font-size: .55rem; font-weight: 800; letter-spacing: .03em; line-height: 1.2; white-space: nowrap; }
+.duration.popular::after { content: "Mais escolhido"; position: absolute; left: 50%; bottom: calc(100% + 7px); transform: translateX(-50%); padding: 3px 7px; border-radius: 999px; color: #fffaf5; background: var(--terracotta); font-size: .55rem; font-weight: 800; letter-spacing: .03em; line-height: 1.2; white-space: nowrap; }
 .fixed-duration { display: inline-flex; gap: 7px; align-items: center; margin-top: 20px; padding: 8px 12px; background: rgba(45,33,29,.08); }
 .plan-price { display: flex; align-items: baseline; gap: 6px; margin: 18px 0;}
 .plan-price strong { color: var(--brown-dark); font-size: 2.1rem; line-height: 1; letter-spacing: -0.035em; }

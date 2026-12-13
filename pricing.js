@@ -5,6 +5,6 @@ window.ELAINNE_PRICING = {
     50: 80.00
   },
   casal: {
-    50: 80.00
+    50: 140.00
   }
 };

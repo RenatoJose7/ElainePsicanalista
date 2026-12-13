@@ -5,7 +5,7 @@ const readDraft = () => {
 
 const savedDraft = readDraft();
 const type = savedDraft.type === "casal" ? "casal" : "individual";
-const duration = type === "casal" ? 50 : Number(savedDraft.duration) || 30;
+const duration = type === "casal" ? 50 : Number(savedDraft.duration) || 50;
 const MAX_SESSIONS = 2;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const state = {
@@ -21,7 +21,7 @@ const state = {
 
 const money = (value) => value.toLocaleString("pt-BR", { style: "currency", currency: "BRL" });
 const discount = () => ({ 1: 0, 2: .04 }[state.sessions] || 0);
-const label = () => state.type === "casal" ? "Terapia de casal · 50 min" : `Terapia individual · ${state.duration} min`;
+const label = () => state.type === "casal" ? "Análise de casal · 50 min" : `Análise individual · ${state.duration} min`;
 const total = () => state.unitPrice * state.sessions * (1 - discount());
 const activeDay = () => window.ELAINNE_AGENDA.dias.find((day) => day.id === state.activeDayId);
 
